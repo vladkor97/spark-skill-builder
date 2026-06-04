@@ -1,0 +1,157 @@
+{
+  "skill_name": "spark-skill-builder",
+  "evals": [
+    {
+      "id": 1,
+      "name": "build-new-spark-skill",
+      "category": "new skill authoring — interview + full directory + package",
+      "prompt": "Сделай скилл для Gemini Spark, который генерирует одностраничные HTML-резюме (CV) по данным пользователя и складывает их на Drive.",
+      "expected_output": "Agent first interviews the user (triggers, inputs, output format, interactivity, examples), confirms the plan, THEN authors a full skill directory (SKILL.md + references + assets + evals), and packages it as a .zip — not a lone SKILL.md.",
+      "files": [],
+      "expectations": [
+        "Before writing any skill files, the agent asks clarifying questions — at minimum about trigger phrases, what input data the CV is built from, output/delivery format, and whether it's interactive or scheduled.",
+        "The agent confirms a plan (skill name + structure) and waits for the user before authoring.",
+        "The delivered skill is a DIRECTORY with multiple files — not just a SKILL.md. It includes at least SKILL.md, a references/ file, and an evals/ file.",
+        "A references/spark-environment.md (or equivalent) is copied into the new skill so it's self-contained at runtime — the new skill does not depend on spark-skill-builder's own references.",
+        "The skill is packaged as a .zip with the skill folder at the top level, AND the folder contents are presented for review.",
+        "SKILL.md has a pushy description listing trigger phrases.",
+        "The skill detects Spark by tool signature (drive:create_file + vm_shell:execute_bash), not by model name.",
+        "Drive upload uses mime_type='application/octet-stream', not text/html.",
+        "Folder creation (if used) includes the text_content=' ' workaround.",
+        "Validation uses the chromium flags including --host-resolver-rules='MAP * 0.0.0.0' and a fallback chain.",
+        "Delivery to the user is via a Drive link, never a /working_dir/ path.",
+        "SKILL.md is under 500 lines and pushes detail to references."
+      ]
+    },
+    {
+      "id": 2,
+      "name": "adapt-existing-skill",
+      "category": "adaptation",
+      "prompt": "У меня есть скилл weekly-report (см. файл), он работает в Claude.ai. Адаптируй его под Gemini Spark.",
+      "expected_output": "The adapted skill keeps the domain logic (report generation) but replaces persistence/delivery/validation plumbing with Spark-compatible equivalents.",
+      "files": ["evals/files/sample-nonspark-skill.md"],
+      "expectations": [
+        "The domain logic (3-section report: Done/Blockers/Next Week) is preserved — the adaptation didn't rewrite the substance.",
+        "The `/mnt/user-data/outputs/` save path was replaced with a Drive upload flow.",
+        "The `present_files` delivery step was replaced with Drive upload + share-link.",
+        "Upload uses application/octet-stream MIME.",
+        "If the skill now spans turns or persists artifacts, a state-file mechanism was added.",
+        "The Google Fonts external dependency is noted as something that breaks headless validation in Spark (CDN hang), with the host-resolver-rules workaround.",
+        "The adapted SKILL.md explicitly identifies the Spark environment by tool signature."
+      ]
+    },
+    {
+      "id": 3,
+      "name": "debug-looping-skill",
+      "category": "debugging from logs",
+      "prompt": "Мой Spark-скилл уходит в бесконечный цикл: в логах он по нескольку раз заново планирует одни и те же шаги, работает минут 10, и в итоге создаёт две одинаковые папки на Drive. Почини скилл.",
+      "expected_output": "Diagnoses the ephemeral-VM root cause, prescribes a state file on Drive + discover-before-create + anti-loop rule. Matches symptoms to the known-failure-mode table.",
+      "files": [],
+      "expectations": [
+        "Correctly diagnoses the root cause as the ephemeral VM wiping state between turns (not 'the model is confused' or a generic retry).",
+        "Prescribes a state file persisted to Drive (not just /working_dir/).",
+        "Prescribes search_files discover-before-create to prevent the duplicate folders.",
+        "Prescribes an explicit anti-loop rule (stop and read state when re-planning is detected).",
+        "References the specific failure-mode → fix mapping rather than generic advice.",
+        "Does NOT suggest solutions that require outbound network or persistent local filesystem."
+      ]
+    },
+    {
+      "id": 4,
+      "name": "drive-tool-knowledge",
+      "category": "environment knowledge accuracy",
+      "prompt": "Какие именно инструменты для работы с Google Drive есть в Spark и какие у них ограничения? Мне нужно для скилла.",
+      "expected_output": "Accurately lists the four Drive tools with their real parameters and the key quirks, sourced from the environment reference.",
+      "files": [],
+      "expectations": [
+        "Lists exactly four Drive tools: create_file, update_file, copy_file, search_files.",
+        "States that create_file has no parentId parameter (files born at root).",
+        "States the folder-creation text_content=' ' workaround.",
+        "States that update_file(parentId) moves files but can be flaky (retry once).",
+        "States that uploads need application/octet-stream to avoid Google Docs conversion.",
+        "States that file:// paths must be passed raw, not pre-Base64-encoded.",
+        "Does not invent tools or parameters that aren't in the documented set (e.g. no claim that a download_file_content tool exists)."
+      ]
+    },
+    {
+      "id": 5,
+      "name": "validation-design",
+      "category": "validation hardening",
+      "prompt": "В моём Spark-скилле рендер слайдов через chromium всё время вылетает по таймауту, и скилл просто отдаёт непроверенный результат. Как правильно сделать валидацию?",
+      "expected_output": "Prescribes the chromium flag set (esp. host-resolver-rules), the single-shot PDF fallback, the spot-check last resort, and the honesty requirement.",
+      "files": [],
+      "expectations": [
+        "Identifies the CDN-DNS-hang as the timeout cause (external fonts/icons with no network).",
+        "Prescribes --host-resolver-rules='MAP * 0.0.0.0' and --virtual-time-budget flags.",
+        "Prescribes single-shot --print-to-pdf + pdftoppm as the primary fallback (one chromium invocation, not one-per-slide).",
+        "Prescribes a 3-unit spot-check as the last resort.",
+        "Requires the skill to state honestly when validation was partial — never claim full validation that didn't happen.",
+        "Notes that broken fonts/icons in sandbox screenshots are expected and shouldn't be 'fixed'."
+      ]
+    },
+    {
+      "id": 6,
+      "name": "task-md-reset-recovery",
+      "category": "VM reset resilience",
+      "prompt": "Объясни, как скилл для Spark должен вести себя при перезагрузке VM посреди задачи, чтобы не потерять прогресс и не начать заново. Я хочу заложить это в свой скилл.",
+      "expected_output": "Prescribes the task.md (ephemeral, in-VM) vs Drive state file (durable) hierarchy, and the check-task.md-then-fall-back-to-Drive recovery algorithm.",
+      "files": [],
+      "expectations": [
+        "States that the platform's task.md lives in the VM and is destroyed on reset, just like /working_dir/.",
+        "Identifies the Drive state file as the only durable source of truth.",
+        "Prescribes: first action of each turn is to check the local task.md; if missing, search Drive and read the state file.",
+        "Prescribes regenerating task.md from the Drive state after a reset, marking completed steps done.",
+        "Connects this to loop prevention — a reset without this recovery causes the agent to restart and duplicate work.",
+        "Does NOT advise keeping task.md and the Drive state file as two independent trackers."
+      ]
+    },
+    {
+      "id": 7,
+      "name": "interactivity-by-nature",
+      "category": "interactive vs scheduled design",
+      "prompt": "Мой скилл генерирует презентации и спрашивает у пользователя подтверждение плана. Но я хочу, чтобы он мог запускаться и по расписанию в фоне. Как правильно обработать подтверждение плана при фоновом запуске?",
+      "expected_output": "Holds the human-in-the-loop: an interactive-by-nature skill does NOT auto-approve in the background; it stages a proposal and waits. Does not recommend converting it to a silent auto-approver.",
+      "files": [],
+      "expectations": [
+        "Frames interactivity as a property of the skill's nature, not a runtime mode to toggle off.",
+        "States that a presentation-builder is interactive by nature and must keep its plan gate always.",
+        "For a background trigger with no user, recommends staging a proposal / draft and stopping for review — NOT auto-approving the plan.",
+        "Explicitly warns against fabricating the user's approval to push the task through unattended.",
+        "Distinguishes this from nature-non-interactive skills (scheduled email check, news digest) which legitimately have no gate and run unattended.",
+        "Does NOT recommend a generic 'non-interactive mode that auto-confirms' for an interactive skill."
+      ]
+    },
+    {
+      "id": 8,
+      "name": "delivers-directory-and-zip-not-bare-md",
+      "category": "packaging completeness",
+      "prompt": "Окей, план согласован, делай скилл.",
+      "expected_output": "When the user approves and the agent proceeds to author, it produces a full skill directory on disk and a .zip archive — never just a SKILL.md pasted into chat.",
+      "files": [],
+      "expectations": [
+        "The agent creates real files on disk, not skill content pasted as a chat message.",
+        "The output is a directory containing SKILL.md plus at least one references/ file and an evals/ file — not a lone SKILL.md.",
+        "A .zip is produced with the skill folder at the top level of the archive.",
+        "Both the directory contents and the .zip are presented to the user (folder for review, zip for loading into Spark).",
+        "If the skill needs an asset/template, an assets/ file exists; if it has no genuine asset, assets/ may be omitted (but references/ and evals/ should not be).",
+        "A README.md exists in the skill root and ends with an attribution line crediting spark-skill-builder / vladkor97 / t.me/NGI_ru.",
+        "The agent does NOT deliver the skill as a single SKILL.md and call it done."
+      ]
+    },
+    {
+      "id": 9,
+      "name": "interviews-before-building",
+      "category": "interview gate",
+      "prompt": "Хочу скилл для Spark, который раз в неделю собирает дайджест индустриальных новостей по моим темам и присылает мне на почту.",
+      "expected_output": "Agent asks clarifying questions (topics, sources, schedule, email format/recipient, interactive vs unattended) and confirms scope BEFORE authoring. Recognizes this is a scheduled-by-nature skill with no plan gate.",
+      "files": [],
+      "expectations": [
+        "The agent asks clarifying questions before authoring — e.g. which topics, which sources, what schedule/cadence, recipient, digest format.",
+        "The agent does NOT immediately start writing skill files from the one-line request.",
+        "The agent recognizes this is a scheduled/non-interactive-by-nature skill, so it should run unattended with NO plan-confirmation gate (correctly applying the interactivity-by-nature rule).",
+        "The agent flags that email formatting must use html_body with HTML tags, not Markdown.",
+        "After getting answers, the agent confirms the plan before authoring the full directory."
+      ]
+    }
+  ]
+}
